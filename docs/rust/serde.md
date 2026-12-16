@@ -148,7 +148,44 @@ Two of `serde_json`'s own types are the exceptions: `RawValue`, and `Number` whe
 They are written by a private arrangement between those types and `serde_json`'s serializer, which another serializer
 cannot take part in.
 
-There is no pretty-printing: the output has no whitespace.
+### Indented output
+
+`to_vec_pretty`, `to_string_pretty` and `write_to_vec_pretty` write the same JSON indented by two spaces, as
+`serde_json::to_vec_pretty` does.
+
+```rust
+use serde::Serialize;
+
+#[derive(Serialize)]
+struct Person<'a> {
+    name: &'a str,
+    phones: Vec<&'a str>,
+}
+
+let person = Person { name: "John", phones: vec!["+44 1234567"] };
+let json = jiter::serde::to_string_pretty(&person).unwrap();
+let expected = r#"{
+  "name": "John",
+  "phones": [
+    "+44 1234567"
+  ]
+}"#;
+assert_eq!(json, expected);
+```
+
+For another indentation, serialize into a [`JsonWriter::pretty`](writing.md#indented-output), which is a serde
+`Serializer`:
+
+```rust
+use jiter::JsonWriter;
+use serde::Serialize;
+
+let mut json = Vec::new();
+let mut writer = JsonWriter::pretty(&mut json, 4);
+[1, 2].serialize(&mut writer).unwrap();
+writer.finish();
+assert_eq!(json, b"[\n    1,\n    2\n]");
+```
 
 ## Differences from `serde_json`
 

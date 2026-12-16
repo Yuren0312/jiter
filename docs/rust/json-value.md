@@ -152,6 +152,16 @@ let value = JsonValue::parse(b" [1,  2.50, \"x\" ] ", false).unwrap();
 assert_eq!(value.to_json(), br#"[1,2.5,"x"]"#);
 ```
 
+`to_json_pretty(indent)` writes indented JSON, with `indent` spaces for each level of nesting:
+
+```rust
+use jiter::JsonValue;
+
+let value = JsonValue::parse(br#"{"a":[1,2]}"#, false).unwrap();
+let json = String::from_utf8(value.to_json_pretty(2)).unwrap();
+assert_eq!(json, "{\n  \"a\": [\n    1,\n    2\n  ]\n}");
+```
+
 `NaN` and infinite floats are written as `null`.
 
 ## Limits

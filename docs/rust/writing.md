@@ -26,7 +26,7 @@ assert_eq!(json, br#"{"name":"John Doe","age":43,"phones":["+44 1234567","+44 23
 ```
 
 To serialize a type which implements serde's `Serialize`, use [`jiter::serde::to_vec`](serde.md#serializing).
-To serialize a [`JsonValue`](json-value.md#writing-a-value-back), use `JsonValue::to_json`.
+To serialize a [`JsonValue`](json-value.md#writing-a-value-back), use `JsonValue::to_json` or `to_json_pretty`.
 
 ## The rules
 
@@ -124,7 +124,51 @@ assert_eq!(json, br#"{"404":"not found"}"#);
 know, for example from the length of the collection you are writing.
 Passing the wrong value gives malformed JSON.
 
-## Output format
+## Indented output
 
-The output is compact: no whitespace anywhere.
-It is the same, byte for byte, as `serde_json` writes for the same values.
+`JsonWriter::new` writes compact JSON, with no whitespace anywhere.
+`JsonWriter::pretty(buf, indent)` writes each array item and object member on a line of its own, indented by `indent`
+spaces for each level of nesting, with a space after the colon of a key.
+The calls are the same.
+
+```rust
+use jiter::JsonWriter;
+
+let mut json = Vec::new();
+let mut writer = JsonWriter::pretty(&mut json, 2);
+writer.start_object();
+writer.write_key("name");
+writer.write_str("jiter");
+writer.write_key("versions");
+writer.start_array();
+writer.write_u64(1);
+writer.write_f64(2.5);
+writer.end_array();
+writer.write_key("tags");
+writer.start_array();
+writer.end_array();
+writer.end_object();
+writer.finish();
+
+let expected = r#"{
+  "name": "jiter",
+  "versions": [
+    1,
+    2.5
+  ],
+  "tags": []
+}"#;
+assert_eq!(String::from_utf8(json).unwrap(), expected);
+```
+
+Empty arrays and objects are written as `[]` and `{}`.
+`write_raw` copies its text as it is, so the whitespace inside it is not changed.
+
+The two kinds of writer are different types: `JsonWriter<'a>` is the compact one, and `pretty` returns a
+`JsonWriter<'a, PrettyFormat>`.
+A function which takes either is generic over [`JsonFormat`](../api/rust/writer.md#jsonformat).
+
+## Matching `serde_json`
+
+Compact output is the same, byte for byte, as `serde_json::to_vec` writes for the same values.
+Output indented by two spaces is the same as `serde_json::to_vec_pretty` writes.

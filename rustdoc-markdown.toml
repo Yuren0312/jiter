@@ -30,7 +30,7 @@ title = "JsonWriter"
 intro = """
 Writes JSON one value at a time. See [the guide to writing JSON](../../rust/writing.md) for how to use it.
 """
-items = ["JsonWriter"]
+items = ["JsonWriter", "JsonFormat", "CompactFormat", "PrettyFormat"]
 
 [[page]]
 file = "serde"
@@ -42,7 +42,18 @@ See [the serde guide](../../rust/serde.md) for how to use it.
 """
 docs = true
 module = "serde"
-order = ["from_str", "from_slice", "to_string", "to_vec", "write_to_vec", "JiterDeserializer", "Error"]
+order = [
+    "from_str",
+    "from_slice",
+    "to_string",
+    "to_vec",
+    "write_to_vec",
+    "to_string_pretty",
+    "to_vec_pretty",
+    "write_to_vec_pretty",
+    "JiterDeserializer",
+    "Error",
+]
 
 [[page]]
 file = "errors"
