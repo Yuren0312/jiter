@@ -21,3 +21,5 @@ __pycache__
 /site/
 # the Rust API reference written by `make generate-api-docs`, CI publishes it to the `docs-source` branch
 /docs/api/rust/
+# a copy of jiter.pyi laid out as a package, which the Python API reference is read from
+/docs/_stubs/

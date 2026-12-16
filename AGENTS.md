@@ -132,6 +132,8 @@ anchors, and `make docs-dev` previews them in a sibling checkout of unified-docs
   with Rust examples has to be listed there, with the feature its examples need.
 
 - `docs/api/python.md` is filled in from the docstrings in `crates/jiter-python/jiter.pyi`.
+  `make generate-api-docs` copies the stub to `docs/_stubs/jiter/__init__.pyi`, which is not
+  committed, because griffe finds a package but not a stub on its own.
 
 - `docs/api/rust/` is generated from the crate's doc comments by
   [`rustdoc-markdown`](https://github.com/pydantic/rustdoc-markdown) and is not committed.
@@ -144,8 +146,8 @@ anchors, and `make docs-dev` previews them in a sibling checkout of unified-docs
   make generate-api-docs
   ```
 
-CI builds the docs in the `docs` job. On `main` the `publish-docs` job pushes `docs/` with the
-generated pages, `mkdocs.yml` and `jiter.pyi` to the `docs-source` branch, which is what the site
+CI builds the docs in the `docs` job. On `main` the `publish-docs` job pushes `mkdocs.yml` and
+`docs/`, with the generated pages and the copy of the stub, to the `docs-source` branch, which is what the site
 is built from, and asks unified-docs to rebuild.
 
 ## Fuzzing

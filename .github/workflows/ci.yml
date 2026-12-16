@@ -622,7 +622,6 @@ jobs:
           path: |
             docs
             mkdocs.yml
-            crates/jiter-python/jiter.pyi
           if-no-files-found: error
 
   build-sdist:
@@ -1055,9 +1054,9 @@ jobs:
         with:
           jobs: ${{ toJSON(needs) }}
 
-  # Publish what pydantic/unified-docs builds https://pydantic.dev/docs/jiter/ from: docs/ with the
-  # generated Rust API reference, mkdocs.yml and the stub the Python API reference is read from,
-  # as a single-commit orphan branch `docs-source`. The site clones that branch and not `main`, so
+  # Publish what pydantic/unified-docs builds https://pydantic.dev/docs/jiter/ from: mkdocs.yml and
+  # docs/, with the generated Rust API reference and the copy of the stub that the Python API
+  # reference is read from, as a single-commit orphan branch `docs-source`. The site clones that branch and not `main`, so
   # the generated pages are never committed here. The dispatch then rebuilds the site.
   publish-docs:
     needs: [check, docs]

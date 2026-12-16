@@ -62,13 +62,14 @@ markdown_extensions:
   - pymdownx.superfences
 
 # The `::: jiter` block in docs/api/python.md is expanded by mkdocstrings here and by the
-# pydantic.dev docs pipeline, which reads the handler options below from this file.
+# pydantic.dev docs pipeline, which reads the handler options below from this file. Both read
+# the copy of jiter.pyi that `make generate-api-docs` puts in docs/_stubs.
 plugins:
   - search
   - mkdocstrings:
       handlers:
         python:
-          paths: [crates/jiter-python]
+          paths: [docs/_stubs]
           options:
             members_order: source
             separate_signature: true

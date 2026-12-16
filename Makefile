@@ -67,9 +67,12 @@ test-docs: python-dev  ## run the examples in docs/, Python then Rust
 	cargo test -p jiter --doc -F python,serde
 
 .PHONY: generate-api-docs
-generate-api-docs:  ## write the Rust API reference to docs/api/rust/ (gitignored) from rustdoc JSON
+generate-api-docs:  ## write what the API reference is built from: docs/api/rust/ and docs/_stubs/ (both gitignored)
 	@rustdoc-markdown --toolchain > /dev/null || (echo 'Please install rustdoc-markdown, see "Documentation" in AGENTS.md' && exit 1)
 	rustdoc-markdown
+	# griffe, which reads the docstrings for the Python page, finds a package but not a lone stub
+	mkdir -p docs/_stubs/jiter
+	cp crates/jiter-python/jiter.pyi docs/_stubs/jiter/__init__.pyi
 
 .PHONY: docs
 docs: generate-api-docs .uv  ## build the docs with mkdocs, to check them
