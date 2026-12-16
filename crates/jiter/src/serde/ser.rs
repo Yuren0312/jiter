@@ -3,7 +3,7 @@ use std::fmt::Display;
 use serde::ser::{self, Impossible, Serialize};
 
 use super::Error;
-use crate::JsonWriter;
+use crate::{JsonFormat, JsonWriter};
 
 impl ser::Error for Error {
     fn custom<T: Display>(msg: T) -> Self {
@@ -40,8 +40,15 @@ pub fn to_vec<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, Error> {
 
 /// Serialize `value` as compact JSON, see [`to_vec`].
 pub fn to_string<T: Serialize + ?Sized>(value: &T) -> Result<String, Error> {
-    let json = to_vec(value)?;
-    String::from_utf8(json).map_err(|_| Error::Message("serialized JSON is not UTF-8".to_owned()))
+    to_vec(value).map(into_string)
+}
+
+/// The JSON written by a [`JsonWriter`] as a `String`, without checking that it is UTF-8.
+fn into_string(json: Vec<u8>) -> String {
+    debug_assert!(std::str::from_utf8(&json).is_ok());
+    // SAFETY: a `JsonWriter` writes ASCII of its own and bytes copied from a `&str`, each `&str`
+    // whole or as the escapes of its characters, so what it writes into an empty `Vec` is UTF-8
+    unsafe { String::from_utf8_unchecked(json) }
 }
 
 /// Serialize `value` as compact JSON onto the end of `buf`, see [`to_vec`].
@@ -58,19 +65,63 @@ pub fn write_to_vec<T: Serialize + ?Sized>(buf: &mut Vec<u8>, value: &T) -> Resu
     result
 }
 
+/// Serialize `value` as JSON indented by two spaces.
+///
+/// The output is the same, byte for byte, as that of `serde_json::to_vec_pretty`, with the two
+/// exceptions given for [`to_vec`]. For another indentation serialize into a
+/// [`JsonWriter::pretty`], which is a `serde` serializer.
+///
+/// ```
+/// use serde::Serialize;
+///
+/// #[derive(Serialize)]
+/// struct Person<'a> {
+///     name: &'a str,
+///     age: u8,
+/// }
+///
+/// let json = jiter::serde::to_string_pretty(&Person { name: "John", age: 43 }).unwrap();
+/// assert_eq!(json, "{\n  \"name\": \"John\",\n  \"age\": 43\n}");
+/// ```
+pub fn to_vec_pretty<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, Error> {
+    let mut json = Vec::with_capacity(1024);
+    write_to_vec_pretty(&mut json, value)?;
+    Ok(json)
+}
+
+/// Serialize `value` as JSON indented by two spaces, see [`to_vec_pretty`].
+pub fn to_string_pretty<T: Serialize + ?Sized>(value: &T) -> Result<String, Error> {
+    to_vec_pretty(value).map(into_string)
+}
+
+/// Serialize `value` as JSON indented by two spaces onto the end of `buf`, see
+/// [`to_vec_pretty`].
+///
+/// `buf` is left as it was if serialization fails.
+pub fn write_to_vec_pretty<T: Serialize + ?Sized>(buf: &mut Vec<u8>, value: &T) -> Result<(), Error> {
+    let len = buf.len();
+    let mut writer = JsonWriter::pretty(buf, 2);
+    let result = value.serialize(&mut writer);
+    writer.finish();
+    if result.is_err() {
+        buf.truncate(len);
+    }
+    result
+}
+
 /// A [`JsonWriter`] is a `serde` serializer, each value serialized into it is written as the
 /// next JSON value.
-impl<'a> ser::Serializer for &'a mut JsonWriter<'_> {
+impl<'a, F: JsonFormat> ser::Serializer for &'a mut JsonWriter<'_, F> {
     type Ok = ();
     type Error = Error;
 
-    type SerializeSeq = Compound<'a>;
-    type SerializeTuple = Compound<'a>;
-    type SerializeTupleStruct = Compound<'a>;
-    type SerializeTupleVariant = Variant<'a>;
-    type SerializeMap = Compound<'a>;
-    type SerializeStruct = Compound<'a>;
-    type SerializeStructVariant = Variant<'a>;
+    type SerializeSeq = Compound<'a, F>;
+    type SerializeTuple = Compound<'a, F>;
+    type SerializeTupleStruct = Compound<'a, F>;
+    type SerializeTupleVariant = Variant<'a, F>;
+    type SerializeMap = Compound<'a, F>;
+    type SerializeStruct = Compound<'a, F>;
+    type SerializeStructVariant = Variant<'a, F>;
 
     #[inline]
     fn serialize_bool(self, v: bool) -> Result<(), Error> {
@@ -219,21 +270,18 @@ impl<'a> ser::Serializer for &'a mut JsonWriter<'_> {
     }
 
     #[inline]
-    fn serialize_seq(self, _len: Option<usize>) -> Result<Compound<'a>, Error> {
-        self.start_array();
-        Ok(Compound::new(self))
+    fn serialize_seq(self, _len: Option<usize>) -> Result<Compound<'a, F>, Error> {
+        Ok(Compound::array(self))
     }
 
     #[inline]
-    fn serialize_tuple(self, _len: usize) -> Result<Compound<'a>, Error> {
-        self.start_array();
-        Ok(Compound::new(self))
+    fn serialize_tuple(self, _len: usize) -> Result<Compound<'a, F>, Error> {
+        Ok(Compound::array(self))
     }
 
     #[inline]
-    fn serialize_tuple_struct(self, _name: &'static str, _len: usize) -> Result<Compound<'a>, Error> {
-        self.start_array();
-        Ok(Compound::new(self))
+    fn serialize_tuple_struct(self, _name: &'static str, _len: usize) -> Result<Compound<'a, F>, Error> {
+        Ok(Compound::array(self))
     }
 
     #[inline]
@@ -243,23 +291,21 @@ impl<'a> ser::Serializer for &'a mut JsonWriter<'_> {
         _index: u32,
         variant: &'static str,
         _len: usize,
-    ) -> Result<Variant<'a>, Error> {
-        self.start_object();
-        self.write_key(variant);
-        self.start_array();
-        Ok(Variant(Compound::new(self)))
+    ) -> Result<Variant<'a, F>, Error> {
+        let mut compound = Compound::object(self);
+        compound.writer.write_key(variant);
+        compound.writer.start_array();
+        Ok(Variant(compound))
     }
 
     #[inline]
-    fn serialize_map(self, _len: Option<usize>) -> Result<Compound<'a>, Error> {
-        self.start_object();
-        Ok(Compound::new(self))
+    fn serialize_map(self, _len: Option<usize>) -> Result<Compound<'a, F>, Error> {
+        Ok(Compound::object(self))
     }
 
     #[inline]
-    fn serialize_struct(self, _name: &'static str, _len: usize) -> Result<Compound<'a>, Error> {
-        self.start_object();
-        Ok(Compound::new(self))
+    fn serialize_struct(self, _name: &'static str, _len: usize) -> Result<Compound<'a, F>, Error> {
+        Ok(Compound::object(self))
     }
 
     #[inline]
@@ -269,27 +315,39 @@ impl<'a> ser::Serializer for &'a mut JsonWriter<'_> {
         _index: u32,
         variant: &'static str,
         _len: usize,
-    ) -> Result<Variant<'a>, Error> {
-        self.start_object();
-        self.write_key(variant);
-        self.start_object();
-        Ok(Variant(Compound::new(self)))
+    ) -> Result<Variant<'a, F>, Error> {
+        let mut compound = Compound::object(self);
+        compound.writer.write_key(variant);
+        compound.writer.start_object();
+        Ok(Variant(compound))
     }
 }
 
 /// An array or object being written, which knows whether anything has been written in it.
 ///
 /// It has a writer of its own, see [`JsonWriter::nested`].
-pub struct Compound<'a> {
+pub struct Compound<'a, F> {
     parent: &'a mut usize,
-    writer: JsonWriter<'a>,
+    writer: JsonWriter<'a, F>,
     empty: bool,
 }
 
-impl<'a> Compound<'a> {
+impl<'a, F: JsonFormat> Compound<'a, F> {
     #[inline(always)]
-    fn new(parent: &'a mut JsonWriter<'_>) -> Self {
-        let (writer, parent) = parent.split();
+    fn array(parent: &'a mut JsonWriter<'_, F>) -> Self {
+        let (mut writer, parent) = parent.split();
+        writer.start_array();
+        Self {
+            parent,
+            writer,
+            empty: true,
+        }
+    }
+
+    #[inline(always)]
+    fn object(parent: &'a mut JsonWriter<'_, F>) -> Self {
+        let (mut writer, parent) = parent.split();
+        writer.start_object();
         Self {
             parent,
             writer,
@@ -304,9 +362,9 @@ impl<'a> Compound<'a> {
 }
 
 /// The contents of a tuple or struct variant, which are inside the object naming the variant.
-pub struct Variant<'a>(Compound<'a>);
+pub struct Variant<'a, F>(Compound<'a, F>);
 
-impl ser::SerializeSeq for Compound<'_> {
+impl<F: JsonFormat> ser::SerializeSeq for Compound<'_, F> {
     type Ok = ();
     type Error = Error;
 
@@ -324,7 +382,7 @@ impl ser::SerializeSeq for Compound<'_> {
     }
 }
 
-impl ser::SerializeTuple for Compound<'_> {
+impl<F: JsonFormat> ser::SerializeTuple for Compound<'_, F> {
     type Ok = ();
     type Error = Error;
 
@@ -342,7 +400,7 @@ impl ser::SerializeTuple for Compound<'_> {
     }
 }
 
-impl ser::SerializeTupleStruct for Compound<'_> {
+impl<F: JsonFormat> ser::SerializeTupleStruct for Compound<'_, F> {
     type Ok = ();
     type Error = Error;
 
@@ -360,7 +418,7 @@ impl ser::SerializeTupleStruct for Compound<'_> {
     }
 }
 
-impl ser::SerializeMap for Compound<'_> {
+impl<F: JsonFormat> ser::SerializeMap for Compound<'_, F> {
     type Ok = ();
     type Error = Error;
 
@@ -383,7 +441,7 @@ impl ser::SerializeMap for Compound<'_> {
     }
 }
 
-impl ser::SerializeStruct for Compound<'_> {
+impl<F: JsonFormat> ser::SerializeStruct for Compound<'_, F> {
     type Ok = ();
     type Error = Error;
 
@@ -402,7 +460,7 @@ impl ser::SerializeStruct for Compound<'_> {
     }
 }
 
-impl ser::SerializeTupleVariant for Variant<'_> {
+impl<F: JsonFormat> ser::SerializeTupleVariant for Variant<'_, F> {
     type Ok = ();
     type Error = Error;
 
@@ -421,7 +479,7 @@ impl ser::SerializeTupleVariant for Variant<'_> {
     }
 }
 
-impl ser::SerializeStructVariant for Variant<'_> {
+impl<F: JsonFormat> ser::SerializeStructVariant for Variant<'_, F> {
     type Ok = ();
     type Error = Error;
 
@@ -442,7 +500,7 @@ impl ser::SerializeStructVariant for Variant<'_> {
 }
 
 /// Writes the key of a map, JSON only has strings for those so numbers and booleans are quoted.
-struct KeySerializer<'a, 'b>(&'a mut JsonWriter<'b>);
+struct KeySerializer<'a, 'b, F>(&'a mut JsonWriter<'b, F>);
 
 fn key_must_be_a_string() -> Error {
     Error::Message("key must be a string".to_owned())
@@ -452,7 +510,7 @@ fn float_key_must_be_finite() -> Error {
     Error::Message("float key must be finite (got NaN or +/-inf)".to_owned())
 }
 
-impl ser::Serializer for KeySerializer<'_, '_> {
+impl<F: JsonFormat> ser::Serializer for KeySerializer<'_, '_, F> {
     type Ok = ();
     type Error = Error;
 
